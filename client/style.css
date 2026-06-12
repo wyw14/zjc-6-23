@@ -150,6 +150,16 @@ h1 {
   color: #333;
 }
 
+.btn-sound {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  color: white;
+}
+
+.btn-sound.sound-off {
+  background: linear-gradient(135deg, #89909f 0%, #434343 100%);
+  opacity: 0.8;
+}
+
 .modal {
   position: fixed;
   top: 0;

@@ -1,14 +1,15 @@
 ﻿const API_BASE_URL = 'http://localhost:6052/api';
+const SOUND_KEY = 'memory_game_sound_enabled';
 
 const CARD_EMOJIS = {
-  1: '馃惗',
-  2: '馃惐',
-  3: '馃惣',
-  4: '馃',
-  5: '馃',
-  6: '馃惛',
-  7: '馃惖',
-  8: '馃惃'
+  1: '🍎',
+  2: '🍊',
+  3: '🍋',
+  4: '🍇',
+  5: '🍓',
+  6: '🍒',
+  7: '🍑',
+  8: '🥝'
 };
 
 const gameBoard = document.getElementById('gameBoard');
@@ -17,6 +18,7 @@ const movesEl = document.getElementById('moves');
 const matchedEl = document.getElementById('matched');
 const restartBtn = document.getElementById('restartBtn');
 const leaderboardBtn = document.getElementById('leaderboardBtn');
+const soundToggleBtn = document.getElementById('soundToggleBtn');
 const winModal = document.getElementById('winModal');
 const leaderboardModal = document.getElementById('leaderboardModal');
 const finalTimeEl = document.getElementById('finalTime');
@@ -36,6 +38,88 @@ let startTime = null;
 let elapsedTime = 0;
 let gameStarted = false;
 let isProcessing = false;
+
+let audioContext = null;
+let soundEnabled = true;
+
+function initAudio() {
+  if (!audioContext) {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioContext.state === 'suspended') {
+    audioContext.resume();
+  }
+}
+
+function loadSoundSetting() {
+  const saved = localStorage.getItem(SOUND_KEY);
+  if (saved !== null) {
+    soundEnabled = saved === 'true';
+  }
+  updateSoundButton();
+}
+
+function saveSoundSetting() {
+  localStorage.setItem(SOUND_KEY, String(soundEnabled));
+}
+
+function updateSoundButton() {
+  if (soundEnabled) {
+    soundToggleBtn.textContent = '🔊 音效';
+    soundToggleBtn.classList.remove('sound-off');
+  } else {
+    soundToggleBtn.textContent = '🔇 静音';
+    soundToggleBtn.classList.add('sound-off');
+  }
+}
+
+function toggleSound() {
+  initAudio();
+  soundEnabled = !soundEnabled;
+  saveSoundSetting();
+  updateSoundButton();
+}
+
+function playTone(frequency, duration, type = 'sine', volume = 0.3) {
+  if (!soundEnabled) return;
+  initAudio();
+
+  const oscillator = audioContext.createOscillator();
+  const gainNode = audioContext.createGain();
+
+  oscillator.connect(gainNode);
+  gainNode.connect(audioContext.destination);
+
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+
+  gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
+  gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
+
+  oscillator.start(audioContext.currentTime);
+  oscillator.stop(audioContext.currentTime + duration);
+}
+
+function playMatchSound() {
+  if (!soundEnabled) return;
+  setTimeout(() => playTone(523.25, 0.15, 'sine', 0.3), 0);
+  setTimeout(() => playTone(659.25, 0.15, 'sine', 0.3), 100);
+  setTimeout(() => playTone(783.99, 0.25, 'sine', 0.3), 200);
+}
+
+function playMismatchSound() {
+  if (!soundEnabled) return;
+  setTimeout(() => playTone(220, 0.2, 'sawtooth', 0.2), 0);
+  setTimeout(() => playTone(196, 0.3, 'sawtooth', 0.2), 100);
+}
+
+function playWinSound() {
+  if (!soundEnabled) return;
+  const notes = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5];
+  notes.forEach((note, i) => {
+    setTimeout(() => playTone(note, 0.2, 'triangle', 0.3), i * 120);
+  });
+}
 
 async function initGame() {
   resetGameState();
@@ -69,7 +153,7 @@ async function fetchShuffledCards() {
     const data = await response.json();
     return data.cards;
   } catch (error) {
-    console.error('鑾峰彇娲楃墝鏁版嵁澶辫触:', error);
+    console.error('获取洗牌数据失败:', error);
     const fallbackCards = [];
     for (let i = 1; i <= 8; i++) {
       fallbackCards.push(i, i);
@@ -94,7 +178,7 @@ function renderCards(cardIds) {
     
     const cardFront = document.createElement('div');
     cardFront.className = 'card-face card-front';
-    cardFront.textContent = CARD_EMOJIS[cardId] || '鉂?;
+    cardFront.textContent = CARD_EMOJIS[cardId] || '❓';
     
     card.appendChild(cardBack);
     card.appendChild(cardFront);
@@ -150,6 +234,7 @@ function checkMatch() {
       matchedEl.textContent = `${matchedPairs}/8`;
       flippedCards = [];
       isProcessing = false;
+      playMatchSound();
       
       if (matchedPairs === 8) {
         endGame();
@@ -161,6 +246,7 @@ function checkMatch() {
       unflipCard(card2);
       flippedCards = [];
       isProcessing = false;
+      playMismatchSound();
     }, 1000);
   }
 }
@@ -187,13 +273,15 @@ function endGame() {
   finalTimeEl.textContent = timerEl.textContent;
   finalMovesEl.textContent = moves;
   
+  playWinSound();
+  
   setTimeout(() => {
     winModal.classList.remove('hidden');
   }, 500);
 }
 
 async function submitScore() {
-  const playerName = playerNameInput.value.trim() || '鍖垮悕鐜╁';
+  const playerName = playerNameInput.value.trim() || '匿名玩家';
   const timeInSeconds = Math.floor(elapsedTime / 1000);
 
   try {
@@ -211,13 +299,13 @@ async function submitScore() {
     const data = await response.json();
     
     if (data.success) {
-      alert(`鎭枩锛佷綘鎺掑悕绗?${data.rank} 鍚嶏紒`);
+      alert(`恭喜！你排名第 ${data.rank} 名！`);
       winModal.classList.add('hidden');
       showLeaderboard();
     }
   } catch (error) {
-    console.error('鎻愪氦鎴愮哗澶辫触:', error);
-    alert('鎻愪氦鎴愮哗澶辫触锛岃绋嶅悗閲嶈瘯');
+    console.error('提交成绩失败:', error);
+    alert('提交成绩失败，请稍后重试');
   }
 }
 
@@ -227,8 +315,8 @@ async function showLeaderboard() {
     const data = await response.json();
     renderLeaderboard(data.leaderboard);
   } catch (error) {
-    console.error('鑾峰彇鎺掕姒滃け璐?', error);
-    leaderboardList.innerHTML = '<li>鍔犺浇鎺掕姒滃け璐?/li>';
+    console.error('获取排行榜失败:', error);
+    leaderboardList.innerHTML = '<li>加载排行榜失败</li>';
   }
   
   leaderboardModal.classList.remove('hidden');
@@ -236,7 +324,7 @@ async function showLeaderboard() {
 
 function renderLeaderboard(leaderboard) {
   if (!leaderboard || leaderboard.length === 0) {
-    leaderboardList.innerHTML = '<li class="empty-message">鏆傛棤璁板綍锛屽揩鏉ユ寫鎴樺惂锛?/li>';
+    leaderboardList.innerHTML = '<li class="empty-message">暂无记录，快来挑战吧！</li>';
     return;
   }
 
@@ -263,6 +351,7 @@ function renderLeaderboard(leaderboard) {
 }
 
 restartBtn.addEventListener('click', initGame);
+soundToggleBtn.addEventListener('click', toggleSound);
 playAgainBtn.addEventListener('click', () => {
   winModal.classList.add('hidden');
   initGame();
@@ -273,4 +362,5 @@ closeLeaderboardBtn.addEventListener('click', () => {
 });
 submitScoreBtn.addEventListener('click', submitScore);
 
+loadSoundSetting();
 initGame();
